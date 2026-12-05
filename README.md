@@ -53,6 +53,44 @@ The embedding experiment needs an extra dependency group:
 uv run --group embed python -m articular.experiments.family_embeddings data/enwiki/*.bz2 --wiki enwiki
 ```
 
+## Running the map locally
+
+The map viewer is one static page, `viz/full/index.html`, that reads tile files built from a
+dump. Simple English Wikipedia gives a first-link map of about 286,000 pages and takes a few
+minutes to build on a laptop.
+
+```sh
+# 1. Download the Simple English dump (about 360 MB)
+mkdir -p data
+curl -L -A "articular/0.1 (research)" -o data/simplewiki-latest-pages-articles.xml.bz2 \
+  https://dumps.wikimedia.org/simplewiki/latest/simplewiki-latest-pages-articles.xml.bz2
+
+# 2. Read each article's lead links
+uv run python -m articular.pipeline.extract_leads data/simplewiki-latest-pages-articles.xml.bz2 \
+  --out data/simplewiki_extract
+
+# 3. Pick each article's first link (writes data/simplewiki_scores.parquet)
+WIKI=simplewiki MPLBACKEND=Agg uv run python notebooks/02_first_links_and_levels.py
+
+# 4. Lay out the map and cut it into tiles (about 26 MB of plain JSON)
+uv run python -m articular.site.build_tiles --wiki simplewiki --dump latest --no-gzip \
+  --out data/simplewiki_site
+
+# 5. Serve the repository to this machine only
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+Then open <http://127.0.0.1:8000/viz/full/index.html?data=/data/simplewiki_site/>.
+
+Notes:
+
+- `--no-gzip` matters. Without it the tiles are gzip-compressed for a host that sends a
+  `Content-Encoding: gzip` header, which Python's file server does not.
+- `--bind 127.0.0.1` keeps the server off the local network.
+- This is the first-link map only. Coloring by kind of thing, the kind-link map and the
+  Structure page need the further pipeline steps listed at the top of `scripts/deploy_site.sh`.
+- The page requests its fonts from Google Fonts; everything else is served locally.
+
 ## Data license
 
 Wikipedia text is licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
